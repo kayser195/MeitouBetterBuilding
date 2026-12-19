@@ -19,9 +19,9 @@ static class GroundReach
     /// its origin) and at most <paramref name="maxLift"/> above the highest; else why not, for the placement notice. A limit of
     /// <see cref="float.PositiveInfinity"/> never fails.
     /// </summary>
-    public static string? Problem(ModTerrain terrain, PlacementAsk ask, float maxSink, float maxLift)
+    public static string? Problem(Func<float, float, float> heightAt, PlacementAsk ask, float maxSink, float maxLift)
     {
-        if (Heights(terrain, ask) is not { } ground) return "the terrain height is not known here";
+        if (Heights(heightAt, ask) is not { } ground) return "the terrain height is not known here";
 
         float y = ask.Position.Y;
         float sink = ground.Lowest - y - maxSink;
@@ -40,7 +40,7 @@ static class GroundReach
     /// The lowest and highest terrain under the ghost, or null when the terrain cannot be read (before the game runs, or its heightmap does
     /// not open).
     /// </summary>
-    static (float Lowest, float Highest)? Heights(ModTerrain terrain, PlacementAsk ask)
+    static (float Lowest, float Highest)? Heights(Func<float, float, float> heightAt, PlacementAsk ask)
     {
         float lowest = float.MaxValue;
         float highest = float.MinValue;
@@ -49,7 +49,7 @@ static class GroundReach
         {
             foreach (var point in Points(ask))
             {
-                float height = terrain.HeightAt(point.X, point.Y);
+                float height = heightAt(point.X, point.Y);
                 lowest = MathF.Min(lowest, height);
                 highest = MathF.Max(highest, height);
             }

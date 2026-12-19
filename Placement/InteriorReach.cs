@@ -22,13 +22,13 @@ static class InteriorReach
     /// Why the indoor ghost's footprint does not keep to the building it stands in (<see cref="PlacementAsk.Parent"/>): every corner must be
     /// inside it, or with <paramref name="doorway"/> inside it or outdoors. Null when it keeps to it.
     /// </summary>
-    public static string? ParentProblem(ModFrame? frame, PlacementAsk ask, bool doorway)
+    public static string? ParentProblem(Func<Vector3, string?>? interiorAt, PlacementAsk ask, bool doorway)
     {
-        if (frame is null || ask.Parent is not { } parent || ask.Hull is not { Count: > 0 } hull) return "its building is not known yet";
+        if (interiorAt is null || ask.Parent is not { } parent || ask.Hull is not { Count: > 0 } hull) return "its building is not known yet";
 
         foreach (var corner in hull)
         {
-            string? building = frame.InteriorAt(Probe(ask, corner))?.Building;
+            string? building = interiorAt(Probe(ask, corner));
             if (building == parent || doorway && building is null) continue;
 
             return building is null ? "furniture reaches outside its building's interior" : "furniture reaches into another building";
@@ -40,14 +40,14 @@ static class InteriorReach
     /// Why the outdoor ghost's footprint does not keep out of buildings: no corner may be inside one, or with <paramref name="doorway"/> none
     /// inside two different ones. Null when it keeps out.
     /// </summary>
-    public static string? OutsideProblem(ModFrame? frame, PlacementAsk ask, bool doorway)
+    public static string? OutsideProblem(Func<Vector3, string?>? interiorAt, PlacementAsk ask, bool doorway)
     {
-        if (frame is null || ask.Hull is not { Count: > 0 } hull) return "its footprint is not known yet";
+        if (interiorAt is null || ask.Hull is not { Count: > 0 } hull) return "its footprint is not known yet";
 
         string? touched = null;
         foreach (var corner in hull)
         {
-            if (frame.InteriorAt(Probe(ask, corner))?.Building is not { } building) continue;
+            if (interiorAt(Probe(ask, corner)) is not { } building) continue;
             if (!doorway) return "furniture reaches into a building";
             if (touched is not null && touched != building) return "furniture reaches into two buildings";
 

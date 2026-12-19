@@ -13,7 +13,7 @@ namespace MeitouBetterBuilding;
 /// <list type="bullet">
 /// <item>a placement rule (<see cref="RelaxedPlacement"/>) lifting the slope and spacing refusals per build profile and building category, with
 /// character and doorway safety checks and an optional notice saying why;</item>
-/// <item>a late data pass (<see cref="DoorFootprints"/>, <see cref="FarmsAndGates"/>) applying Slopeless's record rules at game start;</item>
+/// <item>a late data pass (<see cref="DoorFootprints"/>, <see cref="Farms"/>) applying Slopeless's record rules at game start;</item>
 /// <item>a check for the original mods in the load order (<see cref="OriginalMods"/>).</item>
 /// </list>
 /// </summary>
@@ -32,29 +32,31 @@ public sealed class BetterBuildingMod : IMod, IModDataPhase
     }
 
     /// <summary>
-    /// Slopeless's record rules on every loaded building, as the saved settings have them: farms levelled in every profile, sunken footprints
-    /// and the gates' height range only while Slopeless is on (not in the Strict profile).
+    /// Slopeless's record rules on every loaded building, as the saved settings have them (<see cref="DataPass"/>).
     /// </summary>
-    public void EditLateData(ModDataContext context)
+    public void EditLateData(ModDataContext context) => DataPass(new RecordEdits(context), SavedSettings.Read(context.Id, context.Log), context.Log);
+
+    /// <summary>
+    /// The data pass over <paramref name="edits"/>: farms levelled unless the profile is Strict or the switch is off
+    /// (<see cref="ProfileSync.LevelsFarms"/>); sunken footprints and the houses' height range only while Slopeless is on (not in Strict). Only
+    /// values that differ are written.
+    /// </summary>
+    internal static void DataPass(RecordEdits edits, BetterBuildingSettings saved, Action<string> log)
     {
-        var saved = SavedSettings.Read(context.Id, context.Log);
-        var edits = new RecordEdits(context);
-        if (saved.LevelFarms) context.Log($"Slopeless farms: {FarmsAndGates.LevelFarms(edits)} farms no longer match the slope.");
+        if (ProfileSync.LevelsFarms(saved)) log($"Slopeless farms: {Farms.Level(edits)} farms no longer match the slope.");
+        else log("farms are left as the data has them" + (saved.Profile == BuildProfile.Strict ? " (Strict profile)." : "."));
 
         if (!saved.Slopeless)
         {
-            context.Log("Slopeless is off: building footprints and height ranges are left as the data has them.");
+            log("Slopeless is off: building footprints and height ranges are left as the data has them.");
             return;
         }
 
-        if (saved.SinkIntoTerrain)
-        {
-            var o = DoorFootprints.Apply(edits, saved.VerticalTolerance);
-            context.Log($"Slopeless footprints: {o.Buildings} buildings sink to their doors ({o.PartsOff} parts off, {o.PartsCloned} shared parts "
-                + $"cloned, {o.DoorPartsOn} door parts on), height range at least {saved.VerticalTolerance}.");
-        }
+        if (!saved.SinkIntoTerrain) return;
 
-        context.Log($"Slopeless gates: {FarmsAndGates.RaiseGates(edits, saved.VerticalTolerance)} wall gates get the height range.");
+        var o = DoorFootprints.Apply(edits, saved.VerticalTolerance);
+        log($"Slopeless footprints: {o.Buildings} buildings sink to their doors ({o.PartsOff} parts off, {o.PartsCloned} shared parts cloned, "
+            + $"{o.DoorPartsOn} door parts on, {o.DoorPartsAlready} already were); {o.Raised} buildings get the height range {saved.VerticalTolerance}.");
     }
 
     /// <summary>
@@ -66,10 +68,14 @@ public sealed class BetterBuildingMod : IMod, IModDataPhase
         var settings = new BetterBuildingSettings();
         var group = context.AddSettings(settings);
         var profiles = new ProfileSync(group, settings);
-        profiles.Reconcile();
+        if (profiles.Reconcile() is { } note) context.Log(note + ".");
 
         var kinds = new BuildingKinds(context.Data);
-        var placement = new RelaxedPlacement(settings, context.Terrain, kinds);
+        var terrain = context.Terrain;
+        var bounds = GateDoors.GameBounds(context.Data, context.Folder);
+        if (bounds is null) context.Log("the game folder was not found: gates' doors are unknown, so 'Keep gateways walkable' checks nothing.");
+        var gates = bounds is null ? null : new GateDoors(context.Data, bounds);
+        var placement = new RelaxedPlacement(settings, terrain.HeightAt, kinds, gates);
         var originals = new OriginalMods(context.Data.Files, context.Log);
         context.AddPlacementRule(placement.Rule);
         context.AddFrame(frame => OnFrame(frame, placement, originals));
@@ -77,7 +83,8 @@ public sealed class BetterBuildingMod : IMod, IModDataPhase
         ToggleKeys.Register(context, group, profiles);
 
         context.Log($"loaded: profile {settings.Profile}; {kinds.Count(BuildingKind.Defence)} defences, {kinds.Count(BuildingKind.PowerFarming)} "
-            + $"power and farming, {kinds.Count(BuildingKind.StorageInterior)} storage and interior buildings.");
+            + $"power and farming, {kinds.Count(BuildingKind.StorageInterior)} storage and interior buildings; {kinds.InsideOnly} indoor-only and "
+            + $"{kinds.OutsideOnly} outdoor-only buildings.");
     }
 
     /// <summary>
@@ -90,12 +97,13 @@ public sealed class BetterBuildingMod : IMod, IModDataPhase
     }
 
     /// <summary>
-    /// The notice for one changed setting: the profile's, else the restart one for a setting read only at game start, else none.
+    /// The notice for one changed setting: the profile's and the restart one for a setting read only at game start, either, or none.
     /// </summary>
     static string? Notice(ProfileSync profiles, ModSetting setting)
     {
-        if (profiles.Changed(setting) is { } notice) return notice;
-        return BetterBuildingSettings.RestartOnly.Contains(setting.Key) ? setting.Label + RestartNotice : null;
+        string? profile = profiles.Changed(setting);
+        string? restart = BetterBuildingSettings.RestartOnly.Contains(setting.Key) ? setting.Label + RestartNotice : null;
+        return profile is not null && restart is not null ? profile + "; " + restart : profile ?? restart;
     }
 
     /// <summary>

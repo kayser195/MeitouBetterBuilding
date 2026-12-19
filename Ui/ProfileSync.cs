@@ -6,7 +6,8 @@ namespace MeitouBetterBuilding.Ui;
 /// Keeps <see cref="BetterBuildingSettings.Profile"/> and the switches it governs in step, through the settings group so the Mods page always
 /// shows the values in force and the game saves them: choosing a profile sets each governed switch to the preset's value; changing a governed
 /// switch by hand turns the profile to <see cref="BuildProfile.Custom"/> once the switches match no preset. The limits (sink, lift, keep-out
-/// distance) and the next-start settings are the player's in every profile. Runs on the interface's thread, as the group's <c>Changed</c> does.
+/// distance, gateway headroom) and the next-start footprint settings are the player's in every profile; farm levelling follows the profile since
+/// 1.1.0. Runs on the interface's thread, as the group's <c>Changed</c> does.
 /// </summary>
 sealed class ProfileSync(ModSettingsGroup group, BetterBuildingSettings settings)
 {
@@ -29,7 +30,33 @@ sealed class ProfileSync(ModSettingsGroup group, BetterBuildingSettings settings
         (nameof(BetterBuildingSettings.DefencesFree), false, true, true),
         (nameof(BetterBuildingSettings.PowerFarmingRules), false, true, false),
         (nameof(BetterBuildingSettings.StorageLikeFurniture), false, true, true),
+        // 1.1.0: farm levelling follows the profile; the gateway check; the Freebuild inside/outside options.
+        (nameof(BetterBuildingSettings.LevelFarms), false, true, true),
+        (nameof(BetterBuildingSettings.GatewaysWalkable), false, true, false),
+        (nameof(BetterBuildingSettings.InsideOnlyOutdoors), false, false, true),
+        (nameof(BetterBuildingSettings.OutsideOnlyIndoors), false, false, true),
     ];
+
+    /// <summary>
+    /// The governed switches new in 1.1.0: a file saved by 1.0 has none of them, so they take the saved profile's values (<see cref="Reconcile"/>).
+    /// </summary>
+    static readonly string[] NewIn110 =
+    [
+        nameof(BetterBuildingSettings.GatewaysWalkable),
+        nameof(BetterBuildingSettings.InsideOnlyOutdoors),
+        nameof(BetterBuildingSettings.OutsideOnlyIndoors),
+    ];
+
+    /// <summary>
+    /// The governed switches, by property name.
+    /// </summary>
+    public static IEnumerable<string> Governed => Presets.Select(p => p.Key);
+
+    /// <summary>
+    /// Whether the data pass levels farms for <paramref name="saved"/> (read from the file before the page exists): never in Strict, which is the
+    /// base game for farms since 1.1.0 (a 1.0 file with Strict kept farm levelling on, as 1.0 did in every profile); else the saved switch.
+    /// </summary>
+    public static bool LevelsFarms(BetterBuildingSettings saved) => saved.Profile != BuildProfile.Strict && saved.LevelFarms;
 
     /// <summary>
     /// The order the cycle key steps through; Custom steps to Balanced.
@@ -56,11 +83,42 @@ sealed class ProfileSync(ModSettingsGroup group, BetterBuildingSettings settings
     }
 
     /// <summary>
-    /// Makes the profile Custom when the saved switches no longer match it (a value saved before profiles existed, or the file edited).
+    /// Brings settings saved by 1.0 up to 1.1.0, then makes the profile Custom when the saved switches no longer match it (a value saved before
+    /// profiles existed, or the file edited). A named profile whose 1.0 switches match it gets its values for the switches new in 1.1.0 (the
+    /// player never set them: changing one by hand makes the profile Custom), and Strict turns farm levelling off, which 1.0 kept on in every
+    /// profile. A Balanced or Freebuild player who had turned farm levelling off keeps it off, as Custom. Returns the note to log, or null.
     /// </summary>
-    public void Reconcile()
+    public string? Reconcile()
     {
-        if (settings.Profile != BuildProfile.Custom && !Matches(settings.Profile)) SetQuietly(nameof(BetterBuildingSettings.Profile), BuildProfile.Custom);
+        var profile = settings.Profile;
+        if (profile == BuildProfile.Custom) return null;
+
+        bool oldMatch = Presets.Where(p => !NewIn110.Contains(p.Key) && p.Key != nameof(BetterBuildingSettings.LevelFarms))
+            .All(p => Setting(p.Key).Get() is bool on && on == PresetValue(p.Key, profile));
+        if (!oldMatch)
+        {
+            SetQuietly(nameof(BetterBuildingSettings.Profile), BuildProfile.Custom);
+            return null;
+        }
+
+        string? note = null;
+        foreach (string key in NewIn110)
+        {
+            if (Setting(key).Get() is bool on && on == PresetValue(key, profile)) continue;
+            SetQuietly(key, PresetValue(key, profile));
+            note = $"settings from 1.0 brought up to 1.1.0 for the {profile} profile";
+        }
+
+        if (profile == BuildProfile.Strict && settings.LevelFarms)
+        {
+            SetQuietly(nameof(BetterBuildingSettings.LevelFarms), false);
+            note = "Strict profile: farm levelling is now off, as in the base game (from the next start)";
+        }
+        else if (!settings.LevelFarms)
+        {
+            SetQuietly(nameof(BetterBuildingSettings.Profile), BuildProfile.Custom);
+        }
+        return note;
     }
 
     /// <summary>
@@ -87,18 +145,29 @@ sealed class ProfileSync(ModSettingsGroup group, BetterBuildingSettings settings
     }
 
     /// <summary>
-    /// Sets every governed switch to <paramref name="profile"/>'s value; returns the notice, which says when the startup footprints change too.
+    /// Sets every governed switch to <paramref name="profile"/>'s value; returns the notice, which says when the startup changes (sunken
+    /// footprints, farm levelling) follow only after a restart.
     /// </summary>
     string Apply(BuildProfile profile)
     {
         if (profile == BuildProfile.Custom) return "Build profile: Custom";
 
-        bool slopelessBefore = settings.Slopeless;
+        bool slopelessBefore = settings.Slopeless, farmsBefore = settings.LevelFarms;
         foreach (var (key, _, _, _) in Presets) SetQuietly(key, PresetValue(key, profile));
 
-        string notice = "Build profile: " + profile;
-        return settings.Slopeless == slopelessBefore ? notice : notice + " (sunken footprints change after a restart)";
+        return "Build profile: " + profile + RestartNote(settings.Slopeless != slopelessBefore, settings.LevelFarms != farmsBefore);
     }
+
+    /// <summary>
+    /// The note on a profile notice naming the startup changes that follow only after a restart; empty when none does.
+    /// </summary>
+    public static string RestartNote(bool footprints, bool farms) => (footprints, farms) switch
+    {
+        (true, true) => " (sunken footprints and farm levelling change after a restart)",
+        (true, false) => " (sunken footprints change after a restart)",
+        (false, true) => " (farm levelling changes after a restart)",
+        _ => "",
+    };
 
     /// <summary>
     /// Whether every governed switch has <paramref name="profile"/>'s value.

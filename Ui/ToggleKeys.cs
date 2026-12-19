@@ -10,14 +10,15 @@ namespace MeitouBetterBuilding.Ui;
 static class ToggleKeys
 {
     /// <summary>
-    /// The switch actions: saved name, Controls label, the switch's property name, the name shown in the notice, default chord.
+    /// The switch actions: saved name, Controls label, the switch's property name, the name shown in the notice, what the notice adds, default
+    /// chord.
     /// </summary>
-    static readonly (string Name, string Label, string Setting, string Shown, Binding Default)[] Switches =
+    static readonly (string Name, string Label, string Setting, string Shown, string After, Binding Default)[] Switches =
     [
         ("toggle-slopeless", "Better Building: toggle Slopeless", nameof(BetterBuildingSettings.Slopeless), "Slopeless",
-            Binding.Of(Key.L).With(KeyModifiers.Ctrl | KeyModifiers.Shift)),
+            " (sunken footprints change after a restart)", Binding.Of(Key.L).With(KeyModifiers.Ctrl | KeyModifiers.Shift)),
         ("toggle-building-system", "Better Building: toggle Better Building System", nameof(BetterBuildingSettings.BuildingSystem),
-            "Better Building System", Binding.Of(Key.B).With(KeyModifiers.Ctrl | KeyModifiers.Shift)),
+            "Better Building System", "", Binding.Of(Key.B).With(KeyModifiers.Ctrl | KeyModifiers.Shift)),
     ];
 
     /// <summary>
@@ -26,10 +27,10 @@ static class ToggleKeys
     /// </summary>
     public static void Register(ModContext context, ModSettingsGroup group, ProfileSync profiles)
     {
-        foreach (var (name, label, setting, shown, binding) in Switches)
+        foreach (var (name, label, setting, shown, after, binding) in Switches)
         {
             var target = group.Settings.First(s => s.Key == setting);
-            context.AddKeyAction(name, label, press => Toggle(press, target, shown), binding);
+            context.AddKeyAction(name, label, press => Toggle(press, target, shown, after), binding);
         }
 
         context.AddKeyAction("cycle-profile", "Better Building: next build profile", _ => profiles.Next(),
@@ -39,10 +40,10 @@ static class ToggleKeys
     /// <summary>
     /// One press: the switch flipped and its new state on the notice line.
     /// </summary>
-    static void Toggle(ModKeyContext press, ModSetting setting, string shown)
+    static void Toggle(ModKeyContext press, ModSetting setting, string shown, string after)
     {
         bool on = setting.Get() is not true;
         setting.Set(on);
-        press.Frame?.Notify(on ? shown + ": on" : shown + ": off");
+        press.Frame?.Notify((on ? shown + ": on" : shown + ": off") + after);
     }
 }

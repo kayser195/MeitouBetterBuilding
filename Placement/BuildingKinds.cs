@@ -59,8 +59,43 @@ sealed class BuildingKinds
     /// </summary>
     public BuildingKinds(GameDatabase db)
     {
-        foreach (var record in db.OfType(FcsRecordType.Building)) _kinds[record.StringId] = Classify(record);
+        foreach (var record in db.OfType(FcsRecordType.Building))
+        {
+            _kinds[record.StringId] = Classify(record);
+            var b = BuildingBuildData.From(record, db);
+            if (IsInsideOnly(b)) InsideOnly++;
+            if (b.IsRainCollector) OutsideOnly++;
+            if (b.SnapsTo.Count > 0 || Records.PartTree.Of(db, record).Any(p => db.Find(p)?.GetBool("is stairs") == true))
+                _structural.Add(record.StringId);
+        }
     }
+
+    /// <summary>
+    /// The buildings that are part of a building's structure: stairs (a part marked <c>is stairs</c>) and what snaps onto another building
+    /// (<c>snaps to</c>: ramps, stairs).
+    /// </summary>
+    readonly HashSet<string> _structural = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether <paramref name="building"/> is stairs or snaps onto another building, so it needs a building around it.
+    /// </summary>
+    public bool Structural(BuildingBuildData building) => _structural.Contains(building.Id);
+
+    /// <summary>
+    /// How many buildings the game lets stand only inside a building (interior-only furniture: "Must be placed inside a building.").
+    /// </summary>
+    public int InsideOnly { get; }
+
+    /// <summary>
+    /// How many buildings the game keeps off covered floors (rain collectors: "Must be placed outside or on a roof.").
+    /// </summary>
+    public int OutsideOnly { get; }
+
+    /// <summary>
+    /// Whether the game lets <paramref name="b"/> stand only inside a building (MeitouClient PlacementCheck.GameVerdict): interior furniture that
+    /// is neither exterior furniture nor a node.
+    /// </summary>
+    public static bool IsInsideOnly(BuildingBuildData b) => b.IsInteriorFurniture && !b.IsExteriorFurniture && !b.IsNode;
 
     /// <summary>
     /// How many buildings are of <paramref name="kind"/>.

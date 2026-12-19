@@ -6,17 +6,18 @@ namespace MeitouBetterBuilding;
 public enum BuildProfile
 {
     /// <summary>
-    /// The base game's slope and spacing checks; only the startup farm-levelling change stays.
+    /// The base game's slope and spacing checks, and no farm levelling (from the next start, like the sunken footprints).
     /// </summary>
     Strict,
 
     /// <summary>
-    /// Slopeless, furniture that may touch inside its building, doorways kept clear and characters still blocking.
+    /// Slopeless, furniture that may touch inside its building, doorways kept clear, characters still blocking and gateways kept walkable.
     /// </summary>
     Balanced,
 
     /// <summary>
-    /// The developer mode's freedom without opening it: no slope, overlap, doorway or character checks.
+    /// The developer mode's freedom without opening it: no slope, overlap, doorway, character or gateway checks, and indoor-only furniture
+    /// outside and outdoor-only buildings inside. Characters can get trapped and buildings can overlap.
     /// </summary>
     Freebuild,
 

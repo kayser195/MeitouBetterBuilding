@@ -8,8 +8,9 @@ namespace MeitouBetterBuilding;
 /// <summary>
 /// The player's saved values of <see cref="BetterBuildingSettings"/>, read straight from <c>meitou.user.json</c> for the data pass, which runs
 /// before <c>AddSettings</c> is allowed (docs/modding.md "Data phase": no saved settings are offered there). The game keeps them under
-/// <c>modSettings</c>, mod id, then the property's name, as invariant text (<c>true</c>, <c>60</c>); a default is not kept. The file is looked
-/// for where the game looks: the working folder, then the game's own folder.
+/// <c>modSettings</c>, mod id, then the property's name, as invariant text (<c>true</c>, <c>60</c>, <c>Strict</c>); a default is not kept. The
+/// file is looked for where the game looks: the working folder, then the game's own folder, then MeitouClient's data folder (where 0.34.0 and
+/// later keep it; the launcher starts the game there, so the first place finds it today).
 /// </summary>
 static class SavedSettings
 {
@@ -43,7 +44,7 @@ static class SavedSettings
     /// The settings file, or null when there is none.
     /// </summary>
     static string? Find() =>
-        new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory }
+        new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory, Meitou.Content.DataFolder.Root }
             .Select(folder => Path.Combine(folder, FileName))
             .FirstOrDefault(File.Exists);
 
@@ -73,11 +74,12 @@ static class SavedSettings
     }
 
     /// <summary>
-    /// The text as a value of <paramref name="type"/> (bool, or a float clamped to the setting's range), or null when it is not one.
+    /// The text as a value of <paramref name="type"/> (bool, an enum value by name, or a float clamped to the setting's range), or null when it is not one.
     /// </summary>
     static object? Parse(Type type, string text, SettingAttribute about)
     {
         if (type == typeof(bool)) return bool.TryParse(text, out bool flag) ? flag : null;
+        if (type.IsEnum) return Enum.TryParse(type, text, ignoreCase: true, out object? named) && Enum.IsDefined(type, named!) ? named : null;
         if (type != typeof(float)) return null;
 
         if (!float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) || !float.IsFinite(number)) return null;

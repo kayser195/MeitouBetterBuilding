@@ -42,8 +42,9 @@ public sealed class BetterBuildingSettings
     /// The preset the switches below follow; changing it sets them, changing one of them by hand makes it Custom.
     /// </summary>
     [Setting("Build profile",
-        Hint = "Strict: the base game's checks. Balanced: Slopeless with safe furniture rules. Freebuild: place anything anywhere. "
-            + "Cycle in game with Ctrl+Shift+P.")]
+        Hint = "Strict: the base game's checks (after a restart, as the farm and footprint changes are made at game start). Balanced: "
+            + "Slopeless with safe furniture rules and walkable gateways. Freebuild: place anything anywhere; characters can get trapped and "
+            + "buildings can overlap, and indoor-only furniture may stand outside and outdoor-only buildings inside. Cycle in game with Ctrl+Shift+P.")]
     public BuildProfile Profile { get; set; } = BuildProfile.Balanced;
 
     /// <summary>
@@ -61,7 +62,8 @@ public sealed class BetterBuildingSettings
     /// Slopeless: no slope or levelness refusal for any building, within <see cref="MaxSink"/> and <see cref="MaxLift"/> of the terrain.
     /// </summary>
     [Setting("Slopeless", SubGroup = SlopelessGroup, Header = true,
-        Hint = "Buildings may be placed on any slope, as the Slopeless mod allows. Toggle in game with Ctrl+Shift+L (Controls page).")]
+        Hint = "Buildings may be placed on any slope, as the Slopeless mod allows. Toggle in game with Ctrl+Shift+L (Controls page); "
+            + "the sunken footprints below follow only after a restart.")]
     public bool Slopeless { get; set; } = true;
 
     /// <summary>
@@ -93,18 +95,21 @@ public sealed class BetterBuildingSettings
     public bool SinkIntoTerrain { get; set; } = true;
 
     /// <summary>
-    /// The least <c>vertical position tolerance</c> the data pass gives those buildings, their doors and wall gates (next start).
+    /// The least <c>vertical position tolerance</c> the data pass gives those buildings (next start). MeitouClient reads it only for the building
+    /// being placed (<c>PlacementCheck.Margins</c>), so door records and wall gates are left as they are.
     /// </summary>
     [Setting("Height adjustment range (next start)", SubGroup = SlopelessGroup, Min = 0, Max = 200, Step = 5,
-        Hint = "How far the raise and lower keys can move those buildings and wall gates (Slopeless used 50 to 60). Applies from the next game start.")]
+        Hint = "How far the doors of those buildings may go up or down from the ground when you raise or lower them (Slopeless used 50 to 60). "
+            + "Applies from the next game start.")]
     public float VerticalTolerance { get; set; } = 60;
 
     /// <summary>
-    /// The data pass: farms no longer lie down along the slope, so they can be laid level with the build tilt keys (next start). Kept by every
-    /// profile, Strict included.
+    /// The data pass: farms no longer lie down along the slope, so they can be laid level with the build tilt keys (next start). Set by the profile
+    /// (off in Strict) since 1.1.0.
     /// </summary>
     [Setting("Level farms on slopes (next start)", SubGroup = SlopelessGroup,
-        Hint = "Farms stop tilting with the ground, so the build tilt keys can lay them level on a hillside. Applies from the next game start.")]
+        Hint = "Farms stop tilting with the ground, so the build tilt keys can lay them level on a hillside. Off in Strict, on in Balanced "
+            + "and Freebuild. Applies from the next game start.")]
     public bool LevelFarms { get; set; } = true;
 
     #endregion
@@ -161,10 +166,10 @@ public sealed class BetterBuildingSettings
     public bool FurnitureAnySlope { get; set; } = true;
 
     /// <summary>
-    /// Walls and other linking pieces skip the slope and overlap refusals (what the original needed F12 for).
+    /// Walls and other linking pieces skip the slope and overlap refusals. (The key keeps its 1.0 name; the label no longer speaks of F12.)
     /// </summary>
-    [Setting("Walls and platforms without F12", SubGroup = BuildingSystemGroup,
-        Hint = "Walls, gates and other linking pieces may be laid over slopes and against other buildings without the developer mode.")]
+    [Setting("Walls and gates on slopes and against buildings", SubGroup = BuildingSystemGroup,
+        Hint = "Walls, gates and other pieces that link together may be laid over slopes and may touch or cross other buildings.")]
     public bool FreeWalls { get; set; } = true;
 
     /// <summary>
@@ -181,6 +186,23 @@ public sealed class BetterBuildingSettings
         Hint = "When the mod lets something overlap, a character standing in its footprint still blocks it, as in the base game.")]
     public bool CharactersBlock { get; set; } = true;
 
+    /// <summary>
+    /// Lifts "Must be placed inside a building." for interior-only furniture (Freebuild): it may stand on the ground outside, but not reach into a
+    /// building.
+    /// </summary>
+    [Setting("Indoor-only furniture may stand outside", SubGroup = BuildingSystemGroup,
+        Hint = "Furniture the game only lets you build inside (beds, benches, research tables...) may also stand outdoors, but not reach into a "
+            + "building. Outdoors it counts as outside: no shelter. Freebuild only by default.")]
+    public bool InsideOnlyOutdoors { get; set; }
+
+    /// <summary>
+    /// Lifts "Must be placed outside or on a roof." (Freebuild): rain collectors may stand on a covered floor.
+    /// </summary>
+    [Setting("Outdoor-only buildings may stand inside", SubGroup = BuildingSystemGroup,
+        Hint = "Buildings the game only lets you build outside or on a roof (rain collectors) may also stand under a roof, where they collect "
+            + "no rain. Freebuild only by default.")]
+    public bool OutsideOnlyIndoors { get; set; }
+
     #endregion
 
     #region Per-category rules
@@ -189,8 +211,26 @@ public sealed class BetterBuildingSettings
     /// Defences and walls (linking walls, gates, turrets): no sink limit, and they may overlap other buildings.
     /// </summary>
     [Setting("Defences and walls: sink and overlap freely", SubGroup = CategoryGroup,
-        Hint = "Walls, gates and turrets may be buried as deep as you like and built into other buildings.")]
+        Hint = "Walls, gates and turrets may be buried as deep as you like and built into other buildings (gates only as deep as "
+            + "'Keep gateways walkable' allows).")]
     public bool DefencesFree { get; set; } = true;
+
+    /// <summary>
+    /// A gate (a building that links to walls or is a wall gate, with a door) is refused when the ground under its gateway comes within
+    /// <see cref="GatewayHeadroom"/> of the top of its door: characters could no longer walk through. Checked on every gate ghost outdoors, also on
+    /// flat ground, where the base game has no limit.
+    /// </summary>
+    [Setting("Keep gateways walkable", SubGroup = CategoryGroup,
+        Hint = "A gate may not be sunk so far that the ground in its doorway comes closer to the top of the door than the headroom below, so "
+            + "characters can still walk through. Also on flat ground.")]
+    public bool GatewaysWalkable { get; set; } = true;
+
+    /// <summary>
+    /// The clear height a gateway keeps between the ground and the top of its door (world units; a character is 19 tall, the navigation mesh needs 18).
+    /// </summary>
+    [Setting("Gateway headroom", SubGroup = CategoryGroup, Min = 18, Max = 100, Step = 1, VisibleWhen = nameof(GatewaysWalkable),
+        Hint = "The clear height kept under the top of a gate's door (world units; a character is 19 tall, the pathfinding needs 18).")]
+    public float GatewayHeadroom { get; set; } = 20;
 
     /// <summary>
     /// Power and farming buildings: any slope within the ground limits, but never overlapping, whatever else is on.
